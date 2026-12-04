@@ -9,17 +9,15 @@ Construído em **HTML5 semântico, CSS3 moderno e JavaScript ES6+ em modo estrit
 
 | Arquivo | Papel |
 | --- | --- |
-| `index.html` | Marcação semântica de todo o conteúdo institucional, meta tags de segurança e CSP. |
-| `style.css` | Sistema de design completo (tokens, layout, componentes, responsivo, `prefers-reduced-motion`). |
-| `script.js` | Ponto de entrada ES Module: navegação, revelações, contadores, cards 3D, filtros, drawer de leitura. |
-| `js/scene3d.js` | Renderizador 3D próprio sobre Canvas 2D (malha jurisdicional do hero). Sem WebGL, sem CDN. |
-| `js/secure-form.js` | Sanitização, validação, honeypot, rate-limiting e higienização de memória do formulário. |
-| `src/assets/portraits.css` | Retratos dos sócios embutidos como `data:` URI — zero requisições externas de imagem. |
-| `.env.example` | Modelo de configuração server-side. **Nunca** versionar o `.env` real. |
-| `.gitignore` | Bloqueia segredos, chaves privadas, certificados, logs e dumps de clientes. |
+| `index.html` | Conteúdo institucional em HTML semântico, meta tags de SEO (Open Graph, canonical, JSON-LD `LegalService`) e CSP. |
+| `style.css` | Sistema visual completo: tokens, tipografia, layout, responsivo e `prefers-reduced-motion`. |
+| `script.js` | Entrada ES Module: cabeçalho e menu móvel, seção ativa, biografias, filtro de casos, leitor de publicações. |
+| `js/docs.js` | Textos das publicações e dos documentos institucionais exibidos no leitor. |
+| `js/secure-form.js` | Sanitização, validação, honeypot, limite de envios e limpeza do formulário. |
+| `src/assets/socio-*.jpg` | Retratos dos sócios, carregados sob demanda (`loading="lazy"`). |
+| `.env.example` | Modelo de configuração do servidor. **Nunca** versionar o `.env` real. |
 
-> O projeto roda sobre Vite apenas para empacotamento (`npm run dev` / `npm run build`).
-> O código-fonte entregue é HTML, CSS e JS puros e pode ser servido por qualquer servidor estático.
+O Vite é usado apenas para empacotar (`base: './'`, então o build funciona em domínio próprio ou em `github.io/<repositório>/`). Não há framework de UI.
 
 ---
 
@@ -28,25 +26,29 @@ Construído em **HTML5 semântico, CSS3 moderno e JavaScript ES6+ em modo estrit
 ```bash
 npm install
 npm run dev      # ambiente de desenvolvimento
-npm run build    # gera o artefato de produção em dist/
-npm run preview  # serve o artefato gerado
+npm run build    # gera o site em dist/
+npm run preview  # serve o build gerado
 ```
 
 ---
 
 ## 3. Identidade visual
 
+O conceito é o papel almaço: fundo de papel frio, texto em grafite e uma linha de margem vermelho-rubi (a cor do anel de bacharel em Direito) que percorre a página. Os nomes das seções ficam na margem, como anotações. Em telas estreitas, a linha passa para a borda esquerda e as anotações sobem para cima do título.
+
 | Token | Valor | Uso |
 | --- | --- | --- |
-| Azul-marinho profundo | `#04080F` → `#0D2044` | Campos dominantes, fundo e superfícies |
-| Cinza chumbo | `#151A24` → `#46536A` | Bordas, divisores, superfícies elevadas |
-| Dourado fosco | `#C8A45C` (com `#E2C98F` e `#7A5F2B`) | Acento de marca, números, filetes e ícones |
-| Semânticas | `#47A98B` · `#D9A441` · `#C85A4D` · `#5B8FD0` | Sucesso, atenção, erro, informação |
+| Papel | `#F4F5F2` | Fundo principal |
+| Pedra | `#E8EAE5` | Seções alternadas |
+| Grafite | `#23282E` / `#4A525B` / `#626A73` | Texto principal, secundário e de apoio |
+| Rubi | `#8E1B2E` (hover `#6C1222`) | Linha de margem, botões, links, marcadores |
+| Ardósia | `#283037` / `#1F262C` | Faixa de contato e rodapé |
 
-Tipografia: **Marcellus** (display, gravatas romanas — gravitas jurídica) + **Manrope** (texto) + **IBM Plex Mono** (rótulos técnicos e protocolos).
+Tipografia, servida pelo próprio site via `@fontsource` (sem Google Fonts):
+- **Source Serif 4** (variável, com tamanho óptico) para títulos e texto corrido;
+- **IBM Plex Sans** para interface: navegação, botões, rótulos, formulário e dados.
 
-### Elemento 3D do hero
-`js/scene3d.js` implementa um renderizador próprio: distribuição de Fibonacci de 184 nós sobre a esfera, grafo esparso de arestas por vizinhança, graticulado de latitudes e meridianos, 14 *hubs* dourados (jurisdições) e arcos de círculo máximo com pulso viajante. A rotação responde ao cursor com amortecimento, aceita arraste com inércia, pausa fora da viewport e quando a aba fica oculta, respeita `prefers-reduced-motion` e limita o `devicePixelRatio` a 2.
+Movimento: um único momento na abertura (a linha de margem é traçada, o título aparece e a assinatura é desenhada). O restante responde apenas a ações do usuário. Tudo é desligado com `prefers-reduced-motion`.
 
 ---
 
@@ -61,9 +63,11 @@ A política do artefato estático é declarada por `<meta http-equiv>` em `index
 
 ```
 default-src 'self'; base-uri 'self'; object-src 'none'; frame-src 'none';
-form-action 'self'; img-src 'self' data: blob:; connect-src 'self';
-script-src 'self'; style-src 'self'; font-src 'self' data:
+form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
+font-src 'self'; img-src 'self' data:; connect-src 'self'
 ```
+
+`'unsafe-inline'` existe só em `style-src`, porque o servidor de desenvolvimento do Vite injeta CSS por `<style>`. No build, o CSS é um arquivo externo e o cabeçalho de produção pode omitir essa exceção.
 
 Em produção, os cabeçalhos devem ser entregues pelo servidor/CDN (a diretiva `frame-ancestors`, por exemplo, é ignorada em `<meta>`).
 
@@ -99,12 +103,13 @@ add_header Cross-Origin-Resource-Policy "same-origin" always;
 ### 4.3 Blindagem contra XSS e injeção
 * `innerHTML`, `outerHTML`, `document.write`, `eval` e `new Function` **não aparecem em nenhum arquivo**. Todo conteúdo dinâmico é escrito com `textContent` ou criado com `document.createElement`.
 * `sanitizeText()` (em `js/secure-form.js`) aplica, nesta ordem: normalização Unicode NFKC → remoção de tags completas e truncadas → remoção de protocolos `javascript:`/`vbscript:`/`data:`/`file:` → remoção de *handlers* `on*=` → remoção de caracteres reservados `< > " ' \` \\` → remoção de sequências típicas de injeção SQL → remoção de caracteres de controle e de largura zero → colapso de espaços → corte por tamanho máximo.
-* A seção **Segurança** traz um laboratório ao vivo: digite uma carga maliciosa e veja exatamente o que chegaria ao backend.
-* Todo `target="_blank"` usa `rel="noopener noreferrer external nofollow"`.
+* A seção **Sigilo e dados** tem uma demonstração recolhível: digite uma carga maliciosa e veja o que chegaria ao backend.
+* Todo `target="_blank"` usa `rel="noopener noreferrer"`.
+* Fontes, imagens e scripts são servidos pela própria origem: nenhuma requisição a terceiros.
 
 ### 4.4 Sigilo de dados de clientes
 * Nenhum dado pessoal é gravado em `localStorage`, `sessionStorage`, IndexedDB ou cookies. Não há cookies de rastreamento nem analytics de terceiros.
-* Após o envio simulado, o payload é sobrescrito campo a campo com `null`, o objeto é liberado, o formulário é resetado e o recibo exibe a trilha de higienização.
+* Após o envio simulado, o payload é sobrescrito campo a campo com `null`, o objeto é liberado e o formulário é limpo.
 * CPF **não é coletado** — o formulário pede apenas CNPJ, aplicando minimização de dados (art. 6º, III, da LGPD).
 * Contadores de rate-limit guardam apenas *timestamps* em memória volátil da aba; nada persiste após o reload.
 
@@ -123,11 +128,13 @@ add_header Cross-Origin-Resource-Policy "same-origin" always;
 
 ## 5. Acessibilidade
 
-* HTML semântico com marcos (`header`, `nav`, `main`, `section`, `article`, `aside`, `footer`) e hierarquia de títulos consistente.
-* Link de salto para o conteúdo, foco visível em todos os controles, `aria-expanded` nos menus e acordeões, `role="status"` com `aria-live` no formulário.
-* Drawer de leitura com `role="dialog"`, `aria-modal`, fechamento por `Esc`/scrim e contenção de foco por `Tab`.
-* `prefers-reduced-motion` desativa animações, paralaxe, Ken Burns e rotação automática da cena 3D.
-* Contraste verificado para texto sobre os campos azul-marinho.
+* HTML semântico com marcos (`header`, `nav`, `main`, `section`, `footer`), `<address>`, telefone em link `tel:` e hierarquia de títulos consistente.
+* Link de salto para o conteúdo e foco visível em todos os controles.
+* Menu móvel e biografias com `aria-expanded`; filtro de casos com `aria-pressed`; item de menu da seção atual com `aria-current`.
+* Erros do formulário associados aos campos por `aria-describedby` e `aria-invalid`; status em `role="status"`.
+* Leitor de publicações com `role="dialog"`, `aria-modal`, fechamento por `Esc` ou clique fora, contenção de foco e retorno do foco ao botão de origem.
+* Retratos em `<img>` com `alt`, dimensões declaradas (sem salto de layout) e carregamento sob demanda.
+* `prefers-reduced-motion` desativa a animação de abertura, o leitor deslizante e a rolagem suave.
 
 ---
 

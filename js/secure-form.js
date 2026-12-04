@@ -1,14 +1,11 @@
 'use strict';
 
-/* ══════════════════════════════════════════════════════════════
-   FORMULÁRIO EXECUTIVO — camada de segurança
-   · sanitização estrita de toda entrada (anti-XSS / anti-injeção)
-   · honeypot + armadilha de tempo (anti-bot)
-   · rate-limiting em memória (nunca em storage)
-   · higienização imediata do payload após o envio
-   · proibido: innerHTML, outerHTML, eval, new Function,
-     document.write, localStorage/sessionStorage com dados pessoais
-   ══════════════════════════════════════════════════════════════ */
+/* Formulário de contato: camada de segurança do cliente.
+   - sanitização de toda entrada (anti-XSS e anti-injeção)
+   - honeypot e tempo mínimo de preenchimento (anti-robô)
+   - limite de envios guardado só em memória, nunca em storage
+   - payload apagado logo após o envio
+   Estes controles melhoram a experiência; a defesa real é repetida no servidor. */
 
 /* ── Sanitização ───────────────────────────────────────────── */
 const RE_CONTROL = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028\u2029\uFEFF]/g;
@@ -131,7 +128,7 @@ const RULES = {
   nome: {
     max: 90,
     test: (v) => v.length >= 5 && /\s/.test(v),
-    msg: 'Informe o nome completo (nome e sobrenome).',
+    msg: 'Informe nome e sobrenome.',
   },
   empresa: { max: 120, test: (v) => v.length >= 2, msg: 'Informe a razão social ou nome fantasia.' },
   cargo: { max: 60, optional: true, test: () => true, msg: '' },
@@ -139,24 +136,24 @@ const RULES = {
     max: 18,
     optional: true,
     test: (v) => digits(v).length === 0 || digits(v).length === 14,
-    msg: 'CNPJ incompleto — informe os 14 dígitos ou deixe em branco.',
+    msg: 'O CNPJ tem 14 dígitos. Complete ou deixe em branco.',
   },
   email: {
     max: 120,
     test: (v) => /^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/.test(v),
-    msg: 'Informe um e-mail corporativo válido.',
+    msg: 'Informe um e-mail válido, como nome@empresa.com.br.',
   },
   telefone: {
     max: 19,
     test: (v) => digits(v).length >= 10,
-    msg: 'Informe DDD e número com 10 ou 11 dígitos.',
+    msg: 'Informe DDD e número (10 ou 11 dígitos).',
   },
-  area: { max: 40, test: (v) => v.length > 0, msg: 'Selecione a área de interesse.' },
+  area: { max: 40, test: (v) => v.length > 0, msg: 'Selecione uma área.' },
   porte: { max: 10, optional: true, test: () => true, msg: '' },
   relato: {
     max: 1200,
     test: (v) => v.length >= 40,
-    msg: 'Descreva o contexto com pelo menos 40 caracteres.',
+    msg: 'Descreva o caso em pelo menos 40 caracteres.',
   },
 };
 
@@ -170,11 +167,12 @@ export function initSecureForm() {
   const rateInfo = document.getElementById('rateInfo');
   const submitBtn = document.getElementById('submitBtn');
   const relatoCount = document.getElementById('relatoCount');
-  const purgeLog = document.getElementById('purgeLog');
   const protocolOut = document.getElementById('protocolOut');
   const honeypot = document.getElementById('website');
   const mountedAt = Date.now();
   let attempted = false;
+  let rateTimer = 0;
+  const IDLE_STATUS = 'Seus dados não ficam salvos neste navegador.';
 
   const fields = {};
   Object.keys(RULES).forEach((name) => {
@@ -190,6 +188,10 @@ export function initSecureForm() {
     const input = fields[name];
     const box = errorEl(name);
     setText(box, message || '');
+    if (input) {
+      if (message) input.setAttribute('aria-invalid', 'true');
+      else input.removeAttribute('aria-invalid');
+    }
     if (input && input.parentElement) {
       input.parentElement.classList.toggle('has-error', Boolean(message));
       input.parentElement.classList.toggle('is-valid', !message && input.value.length > 0);
@@ -220,9 +222,17 @@ export function initSecureForm() {
   function updateRate() {
     const st = rateStatus();
     if (st.cooldown > 0) {
-      setText(rateInfo, 'aguarde ' + Math.ceil(st.cooldown / 1000) + 's para novo envio');
+      setText(rateInfo, 'Novo envio em ' + Math.ceil(st.cooldown / 1000) + ' s');
     } else {
-      setText(rateInfo, st.remaining + ' de ' + MAX_PER_WINDOW + ' envios disponíveis');
+      setText(rateInfo, st.remaining === 1 ? '1 envio disponível' : st.remaining + ' envios disponíveis');
+    }
+    if (st.cooldown > 0 && !rateTimer) {
+      rateTimer = window.setInterval(() => {
+        if (updateRate().cooldown <= 0) {
+          window.clearInterval(rateTimer);
+          rateTimer = 0;
+        }
+      }, 1000);
     }
     return st;
   }
@@ -281,19 +291,8 @@ export function initSecureForm() {
         setText(errorEl('consent'), '');
         setText(relatoCount, '0 / 1200');
         attempted = false;
-        setStatus('Conexão segura · dados mantidos apenas em memória volátil', '');
+        setStatus(IDLE_STATUS, '');
       }, 0);
-    });
-  }
-
-  function buildPurgeLog(entries) {
-    if (!purgeLog) return;
-    while (purgeLog.firstChild) purgeLog.removeChild(purgeLog.firstChild);
-    entries.forEach((text, i) => {
-      const li = document.createElement('li');
-      li.textContent = text;
-      li.style.animationDelay = 0.12 * i + 0.15 + 's';
-      purgeLog.appendChild(li);
     });
   }
 
@@ -303,13 +302,13 @@ export function initSecureForm() {
 
     /* 1. honeypot — humanos nunca preenchem este campo */
     if (honeypot && honeypot.value.trim() !== '') {
-      setStatus('Envio bloqueado pelo filtro anti-automação.', 'is-error');
+      setStatus('Não foi possível enviar. Recarregue a página e tente novamente.', 'is-error');
       return;
     }
 
     /* 2. armadilha de tempo — submissões instantâneas são robôs */
     if (Date.now() - mountedAt < 2500) {
-      setStatus('Envio muito rápido. Revise os dados e tente novamente.', 'is-warn');
+      setStatus('Aguarde alguns segundos e envie novamente.', 'is-warn');
       return;
     }
 
@@ -318,8 +317,8 @@ export function initSecureForm() {
     if (st.blocked) {
       setStatus(
         st.cooldown > 0
-          ? 'Limite de frequência atingido. Aguarde ' + Math.ceil(st.cooldown / 1000) + ' segundos.'
-          : 'Limite de ' + MAX_PER_WINDOW + ' envios por 10 minutos atingido.',
+          ? 'Aguarde ' + Math.ceil(st.cooldown / 1000) + ' segundos para enviar outra solicitação.'
+          : 'Você atingiu o limite de ' + MAX_PER_WINDOW + ' envios em 10 minutos. Tente mais tarde ou ligue para +55 11 3044-8200.',
         'is-error'
       );
       return;
@@ -331,11 +330,11 @@ export function initSecureForm() {
       if (!validateField(name)) ok = false;
     });
     if (consent && !consent.checked) {
-      setText(errorEl('consent'), 'É necessário autorizar o tratamento dos dados para prosseguir.');
+      setText(errorEl('consent'), 'Marque a autorização para enviar.');
       ok = false;
     }
     if (!ok) {
-      setStatus('Revise os campos destacados antes de enviar.', 'is-error');
+      setStatus('Corrija os campos indicados e envie novamente.', 'is-error');
       const firstError = form.querySelector('.has-error input, .has-error select, .has-error textarea');
       if (firstError) firstError.focus();
       return;
@@ -354,14 +353,13 @@ export function initSecureForm() {
       submitBtn.classList.add('is-loading');
       submitBtn.disabled = true;
       const label = submitBtn.querySelector('.btn__label');
-      setText(label, 'Transmitindo…');
+      setText(label, 'Enviando…');
     }
-    setStatus('Transmissão protegida em andamento…', '');
+    setStatus('Enviando solicitação…', '');
 
     /* 6. envio simulado — nenhum endpoint externo, nenhuma chave no cliente */
     window.setTimeout(() => {
       const protocolo = protocolNumber();
-      const totalCampos = Object.keys(payload).length;
 
       /* 7. higienização imediata da memória */
       Object.keys(payload).forEach((key) => {
@@ -382,14 +380,7 @@ export function initSecureForm() {
       lastSentAt = Date.now();
       updateRate();
 
-      setText(protocolOut, protocolo);
-      buildPurgeLog([
-        'payload sanitizado — ' + totalCampos + ' campos normalizados (NFKC)',
-        'transmissão simulada concluída — nenhum endpoint externo chamado',
-        'variáveis sobrescritas e liberadas da memória volátil',
-        'localStorage / sessionStorage: 0 registros de dados pessoais',
-        'protocolo gerado sem vínculo ao conteúdo do relato',
-      ]);
+      setText(protocolOut, 'Protocolo ' + protocolo);
 
       if (submitBtn) {
         submitBtn.classList.remove('is-loading');
@@ -401,7 +392,9 @@ export function initSecureForm() {
       form.hidden = true;
       if (receipt) {
         receipt.hidden = false;
-        receipt.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        receipt.focus({ preventScroll: true });
+        const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        receipt.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'center' });
       }
       attempted = false;
     }, 1450);
@@ -412,7 +405,7 @@ export function initSecureForm() {
     newRequest.addEventListener('click', () => {
       if (receipt) receipt.hidden = true;
       form.hidden = false;
-      setStatus('Conexão segura · dados mantidos apenas em memória volátil', '');
+      setStatus(IDLE_STATUS, '');
       updateRate();
       const nome = fields.nome;
       if (nome) nome.focus();
@@ -420,7 +413,6 @@ export function initSecureForm() {
   }
 
   updateRate();
-  window.setInterval(updateRate, 1000);
 }
 
 /* ── Laboratório de sanitização ────────────────────────────── */
@@ -439,15 +431,15 @@ export function initSanitizerLab() {
 
   function render() {
     const result = inspectText(input.value);
-    setText(output, result.clean || '(nenhum conteúdo utilizável após a sanitização)');
+    setText(output, result.clean || '(nada aproveitável)');
     if (result.blocked) {
-      setText(report, 'neutralizado: ' + result.findings.join(' · '));
+      setText(report, 'Removido: ' + result.findings.join(', ') + '.');
       report.classList.add('is-warn');
     } else if (result.clean) {
-      setText(report, 'entrada limpa — nada a remover');
+      setText(report, 'Nada a remover.');
       report.classList.remove('is-warn');
     } else {
-      setText(report, 'aguardando entrada');
+      setText(report, 'Aguardando texto.');
       report.classList.remove('is-warn');
     }
   }
