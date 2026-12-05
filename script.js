@@ -48,7 +48,7 @@ function initHeader() {
     document.addEventListener('keydown', (ev) => {
       if (ev.key === 'Escape' && !menu.hidden) setOpen(false);
     });
-    window.matchMedia('(min-width: 961px)').addEventListener('change', (mq) => {
+    window.matchMedia('(min-width: 1025px)').addEventListener('change', (mq) => {
       if (mq.matches) setOpen(false, false);
     });
   }
@@ -113,7 +113,31 @@ function initCases() {
   const buttons = $$('.filter__btn');
   const cases = $$('#casesGrid .case');
   const count = $('#casesCount');
+  const track = $('#casesGrid');
+  const prev = $('#casesPrev');
+  const next = $('#casesNext');
   if (!buttons.length || !cases.length) return;
+
+  /* Setas do carrossel: rolam um card e desabilitam nas pontas. */
+  const updateArrows = () => {
+    if (!track || !prev || !next) return;
+    const max = track.scrollWidth - track.clientWidth - 2;
+    prev.disabled = track.scrollLeft <= 2;
+    next.disabled = track.scrollLeft >= max;
+  };
+  const step = (dir) => {
+    const card = cases.find((c) => !c.hidden);
+    const gap = parseFloat(getComputedStyle(track).columnGap) || 0;
+    const by = card ? card.getBoundingClientRect().width + gap : track.clientWidth * 0.8;
+    track.scrollBy({ left: dir * by, behavior: reducedMotion() ? 'auto' : 'smooth' });
+  };
+  if (track && prev && next) {
+    prev.addEventListener('click', () => step(-1));
+    next.addEventListener('click', () => step(1));
+    track.addEventListener('scroll', updateArrows, { passive: true });
+    window.addEventListener('resize', updateArrows);
+    updateArrows();
+  }
 
   buttons.forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -126,6 +150,8 @@ function initCases() {
         if (match) shown += 1;
       });
       if (count) count.textContent = shown === 1 ? '1 caso' : shown + ' casos';
+      if (track) track.scrollLeft = 0;
+      updateArrows();
     });
   });
 }
@@ -211,6 +237,189 @@ function initDrawer() {
   });
 }
 
+/* ── Animação de rolagem ──────────────────────────────────────
+   Os blocos entram ao aparecer na tela e saem ao deixá-la, nos dois
+   sentidos: descendo, sobem de baixo; subindo, descem de cima. */
+const REVEAL = [
+  '.sec-head',
+  '.eyebrow--center',
+  '.statement',
+  '.center',
+  '.figures > div',
+  '.principles > div',
+  '.filter',
+  '.case',
+  '.scales',
+  '.steps li',
+  '.area',
+  '.also',
+  '.partner',
+  '.timeline__list li',
+  '.faq-aside',
+  '.faq',
+  '.lab',
+  '.post',
+  '.contact__panel',
+  '.office-card',
+  '.farewell',
+  '.footer__grid > *',
+].join(',');
+
+function initReveal() {
+  if (reducedMotion() || !('IntersectionObserver' in window)) return;
+  const root = document.documentElement;
+
+  let lastY = window.scrollY;
+  window.addEventListener(
+    'scroll',
+    () => {
+      const y = window.scrollY;
+      if (Math.abs(y - lastY) < 4) return;
+      root.dataset.scroll = y > lastY ? 'down' : 'up';
+      lastY = y;
+    },
+    { passive: true }
+  );
+  root.dataset.scroll = 'down';
+
+  const items = $$(REVEAL);
+  items.forEach((el) => {
+    // Atraso em cascata entre irmãos do mesmo grupo (máx. 5 passos).
+    const siblings = Array.from(el.parentElement?.children || []).filter((c) => c.matches(REVEAL));
+    el.style.setProperty('--d', Math.min(siblings.indexOf(el), 5) * 80 + 'ms');
+    el.classList.add('reveal');
+  });
+
+  const io = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((entry) => {
+        entry.target.classList.toggle('is-in', entry.isIntersecting);
+      });
+    },
+    { rootMargin: '0px 0px -8% 0px', threshold: 0.12 }
+  );
+  items.forEach((el) => io.observe(el));
+
+  /* Parallax leve na abertura: retrato e nome gigante andam em ritmos diferentes. */
+  const word = $('.hero__word');
+  const portrait = $('.hero__portrait img') // na imagem, não no contêiner: transform no contêiner isolaria o blend;
+  const hero = $('.hero');
+  if (!hero) return;
+  let ticking = false;
+  const update = () => {
+    ticking = false;
+    const y = Math.min(window.scrollY, hero.offsetHeight);
+    if (word) word.style.transform = `translate3d(0, ${y * 0.22}px, 0)`;
+    if (portrait) portrait.style.transform = `translate3d(0, ${y * -0.08}px, 0)`;
+  };
+  window.addEventListener(
+    'scroll',
+    () => {
+      if (!ticking) {
+        ticking = true;
+        requestAnimationFrame(update);
+      }
+    },
+    { passive: true }
+  );
+}
+
+/* ── Cursor personalizado ─────────────────────────────────────
+   Ponto dourado que segue o mouse e anel que o acompanha com atraso.
+   Só em dispositivos com mouse e sem preferência por menos movimento. */
+function initCursor() {
+  if (reducedMotion() || !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+
+  const dot = document.createElement('div');
+  const ring = document.createElement('div');
+  const label = document.createElement('span');
+  dot.className = 'cursor-dot';
+  ring.className = 'cursor-ring';
+  label.className = 'cursor-ring__label';
+  ring.appendChild(label);
+  [dot, ring].forEach((el) => el.setAttribute('aria-hidden', 'true'));
+  document.body.append(ring, dot);
+  document.documentElement.classList.add('has-cursor');
+
+  let mx = -100;
+  let my = -100;
+  let rx = mx;
+  let ry = my;
+  let visible = false;
+
+  window.addEventListener(
+    'pointermove',
+    (ev) => {
+      if (ev.pointerType !== 'mouse') return;
+      mx = ev.clientX;
+      my = ev.clientY;
+      dot.style.transform = `translate3d(${mx}px, ${my}px, 0)`;
+      if (!visible) {
+        visible = true;
+        rx = mx;
+        ry = my;
+        document.documentElement.classList.add('cursor-on');
+      }
+    },
+    { passive: true }
+  );
+  document.addEventListener('pointerleave', () => {
+    visible = false;
+    document.documentElement.classList.remove('cursor-on');
+  });
+  window.addEventListener('pointerdown', () => ring.classList.add('is-down'));
+  window.addEventListener('pointerup', () => ring.classList.remove('is-down'));
+
+  const loop = () => {
+    rx += (mx - rx) * 0.18;
+    ry += (my - ry) * 0.18;
+    ring.style.transform = `translate3d(${rx}px, ${ry}px, 0)`;
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+
+  /* Estados: sobre links/botões o anel cresce; sobre os casos mostra "Ver";
+     sobre campos de texto o cursor some para dar lugar ao cursor de texto. */
+  const INTERACTIVE = 'a, button, summary, label, select, [data-cursor], .steps li';
+  const TEXT = 'input:not([type="radio"]):not([type="checkbox"]), textarea, .lab__result';
+  document.addEventListener('pointerover', (ev) => {
+    const t = ev.target;
+    if (!(t instanceof Element)) return;
+    const isText = Boolean(t.closest(TEXT));
+    const onCase = t.closest('.case');
+    const onDark = t.closest('.hero, .section--dark, .footer, .case, .partner--dark, .lab, .office-card__info, .topbar, .mobile-menu');
+    ring.classList.toggle('is-hover', !isText && Boolean(t.closest(INTERACTIVE)));
+    ring.classList.toggle('is-label', Boolean(onCase) && !t.closest(INTERACTIVE));
+    ring.classList.toggle('is-text', isText);
+    dot.classList.toggle('is-text', isText);
+    ring.classList.toggle('on-dark', Boolean(onDark));
+    label.textContent = onCase ? 'Ver' : '';
+  });
+}
+
+/* ── Vídeos sob demanda ───────────────────────────────────────
+   O vídeo (cerca de 1 MB) só é baixado quando chega perto da tela, toca
+   enquanto está visível e pausa fora dela. Quem pede menos movimento vê
+   apenas a imagem de capa. */
+function initLazyVideos() {
+  const videos = $$('video[data-lazy-video]');
+  if (!videos.length || reducedMotion() || !('IntersectionObserver' in window)) return;
+  const io = new IntersectionObserver(
+    (entries) => {
+      entries.forEach(({ target: video, isIntersecting }) => {
+        if (isIntersecting) {
+          video.preload = 'auto';
+          video.play().catch(() => {});
+        } else {
+          video.pause();
+        }
+      });
+    },
+    { rootMargin: '200px 0px' }
+  );
+  videos.forEach((v) => io.observe(v));
+}
+
 function boot() {
   const year = $('#year');
   if (year) year.textContent = String(new Date().getFullYear());
@@ -223,6 +432,9 @@ function boot() {
   initDrawer();
   initSecureForm();
   initSanitizerLab();
+  initReveal();
+  initCursor();
+  initLazyVideos();
 }
 
 if (document.readyState === 'loading') {

@@ -1,0 +1,9 @@
+# Mendes & Silva Advocacia Empresarial
+# Observação: no GitHub Pages este arquivo fica em /Mendes-Silva-website/robots.txt.
+# Buscadores só leem robots.txt na raiz do domínio, então ele passa a valer
+# quando o site estiver em domínio próprio. O sitemap deve ser enviado
+# também pelo Google Search Console.
+User-agent: *
+Allow: /
+
+Sitemap: https://wellisonnascimento.github.io/Mendes-Silva-website/sitemap.xml
